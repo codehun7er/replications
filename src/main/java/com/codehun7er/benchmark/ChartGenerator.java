@@ -1,7 +1,6 @@
 package com.codehun7er.benchmark;
 
 import com.codehun7er.common.protocol.ClusterMode;
-import com.codehun7er.common.protocol.TopologyType;
 import com.codehun7er.node.replication.ReplicationMode;
 import org.knowm.xchart.BitmapEncoder;
 import org.knowm.xchart.CategoryChart;
