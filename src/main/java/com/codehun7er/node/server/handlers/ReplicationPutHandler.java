@@ -2,6 +2,7 @@ package com.codehun7er.node.server.handlers;
 
 import com.codehun7er.common.protocol.Envelope;
 import com.codehun7er.common.protocol.ErrorCode;
+import com.codehun7er.node.replication.MultiLeaderReplicationCoordinator;
 import com.codehun7er.node.replication.ReplicationConfig;
 import com.codehun7er.node.server.NodeMessageHandler;
 import com.codehun7er.node.state.NodeRuntimeState;
@@ -14,11 +15,15 @@ public class ReplicationPutHandler implements NodeMessageHandler {
     private final NodeRuntimeState nodeRuntimeState;
     private final KeyValueStore keyValueStore;
     private final SeenOperationRegistry seenOperationRegistry;
+    private final MultiLeaderReplicationCoordinator multiLeaderReplicationCoordinator;
 
-    public ReplicationPutHandler(NodeRuntimeState nodeRuntimeState, KeyValueStore keyValueStore, SeenOperationRegistry seenOperationRegistry) {
+    public ReplicationPutHandler(NodeRuntimeState nodeRuntimeState, KeyValueStore keyValueStore,
+                                  SeenOperationRegistry seenOperationRegistry,
+                                  MultiLeaderReplicationCoordinator multiLeaderReplicationCoordinator) {
         this.nodeRuntimeState = nodeRuntimeState;
         this.keyValueStore = keyValueStore;
         this.seenOperationRegistry = seenOperationRegistry;
+        this.multiLeaderReplicationCoordinator = multiLeaderReplicationCoordinator;
     }
 
     @Override
@@ -32,8 +37,13 @@ public class ReplicationPutHandler implements NodeMessageHandler {
         }
 
         applyFollowerDelay();
-        if (seenOperationRegistry.registerIfAbsent(requestEnvelope.getOperationId())) {
-            keyValueStore.put(requestEnvelope.getKey(), requestEnvelope.getValue() == null ? "" : requestEnvelope.getValue());
+
+        if (nodeRuntimeState.isMultiMode()) {
+            multiLeaderReplicationCoordinator.forwardReplicationPut(requestEnvelope);
+        } else {
+            if (seenOperationRegistry.registerIfAbsent(requestEnvelope.getOperationId())) {
+                keyValueStore.put(requestEnvelope.getKey(), requestEnvelope.getValue() == null ? "" : requestEnvelope.getValue());
+            }
         }
 
         Envelope responseEnvelope = Envelope.okResponse(requestEnvelope.getRequestId());

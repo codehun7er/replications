@@ -1,5 +1,7 @@
 package com.codehun7er.benchmark;
 
+import com.codehun7er.common.protocol.ClusterMode;
+import com.codehun7er.common.protocol.TopologyType;
 import com.codehun7er.node.replication.ReplicationMode;
 import org.knowm.xchart.BitmapEncoder;
 import org.knowm.xchart.CategoryChart;
@@ -102,6 +104,106 @@ public class ChartGenerator {
 
         chart.addSeries("throughput", categories, values);
         BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
+    }
+
+    public void generateMultiLeaderCharts(Path benchmarkDirectoryPath, List<BenchmarkResult> benchmarkResults) throws IOException {
+        Files.createDirectories(benchmarkDirectoryPath);
+
+        List<BenchmarkResult> topologyResults = benchmarkResults.stream()
+                .filter(r -> r.clusterMode() == ClusterMode.MULTI && r.topologyType() != null)
+                .collect(Collectors.toList());
+
+        if (!topologyResults.isEmpty()) {
+            generateTopologyComparisonChart(benchmarkDirectoryPath.resolve("topology_throughput.png"), topologyResults, true);
+            generateTopologyComparisonChart(benchmarkDirectoryPath.resolve("topology_p95.png"), topologyResults, false);
+        }
+
+        List<BenchmarkResult> conflictResults = benchmarkResults.stream()
+                .filter(r -> r.clusterMode() == ClusterMode.MULTI && Math.abs(r.putRatio() - 1.0) < 0.001)
+                .collect(Collectors.toList());
+
+        if (!conflictResults.isEmpty()) {
+            generateConflictComparisonChart(benchmarkDirectoryPath.resolve("conflict_comparison.png"), conflictResults);
+        }
+
+        generateSingleVsMultiChart(benchmarkDirectoryPath.resolve("single_vs_multi.png"), benchmarkResults);
+    }
+
+    private void generateTopologyComparisonChart(Path outputPath, List<BenchmarkResult> topologyResults, boolean throughput) throws IOException {
+        CategoryChart chart = new CategoryChartBuilder()
+                .width(900)
+                .height(600)
+                .title(throughput ? "Throughput by Topology" : "P95 Latency by Topology")
+                .xAxisTitle("Topology + putRatio")
+                .yAxisTitle(throughput ? "Throughput ops/sec" : "P95 ms")
+                .build();
+        chart.getStyler().setLegendPosition(Styler.LegendPosition.InsideNW);
+
+        List<String> categories = new ArrayList<>();
+        List<Double> values = new ArrayList<>();
+
+        for (BenchmarkResult result : topologyResults) {
+            String label = result.topologyType().name().toLowerCase() + " put=" + String.format("%.1f", result.putRatio());
+            categories.add(label);
+            values.add(throughput ? result.throughputOperationsPerSecond() : result.p95Milliseconds());
+        }
+
+        chart.addSeries(throughput ? "throughput" : "p95", categories, values);
+        BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
+    }
+
+    private void generateConflictComparisonChart(Path outputPath, List<BenchmarkResult> conflictResults) throws IOException {
+        CategoryChart chart = new CategoryChartBuilder()
+                .width(900)
+                .height(600)
+                .title("Conflict Intensity: keySpace=5 vs keySpace=10000")
+                .xAxisTitle("Key Space")
+                .yAxisTitle("Throughput ops/sec")
+                .build();
+        chart.getStyler().setLegendPosition(Styler.LegendPosition.InsideNW);
+
+        List<String> categories = new ArrayList<>();
+        List<Double> values = new ArrayList<>();
+
+        for (BenchmarkResult result : conflictResults) {
+            categories.add("keySpace=" + result.keySpace());
+            values.add(result.throughputOperationsPerSecond());
+        }
+
+        chart.addSeries("throughput", categories, values);
+        BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
+    }
+
+    private void generateSingleVsMultiChart(Path outputPath, List<BenchmarkResult> benchmarkResults) throws IOException {
+        CategoryChart chart = new CategoryChartBuilder()
+                .width(900)
+                .height(600)
+                .title("Single-Leader vs Multi-Leader Throughput")
+                .xAxisTitle("Configuration")
+                .yAxisTitle("Throughput ops/sec")
+                .build();
+        chart.getStyler().setLegendPosition(Styler.LegendPosition.InsideNW);
+
+        List<String> categories = new ArrayList<>();
+        List<Double> values = new ArrayList<>();
+
+        for (BenchmarkResult result : benchmarkResults) {
+            String label;
+            if (result.clusterMode() == ClusterMode.SINGLE || result.clusterMode() == null) {
+                label = "single-" + result.replicationMode().name().toLowerCase() + "-rf" + result.replicationFactor();
+            } else {
+                label = "multi-" + (result.topologyType() != null ? result.topologyType().name().toLowerCase() : "mesh");
+            }
+            if (Math.abs(result.putRatio() - 0.8) < 0.001) {
+                categories.add(label);
+                values.add(result.throughputOperationsPerSecond());
+            }
+        }
+
+        if (!categories.isEmpty()) {
+            chart.addSeries("throughput", categories, values);
+            BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
+        }
     }
 
     private void addSeriesForMode(CategoryChart chart, List<BenchmarkResult> benchmarkResults, double putRatio, ReplicationMode replicationMode, boolean throughput) {

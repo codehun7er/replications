@@ -101,7 +101,7 @@ class SingleLeaderReplicationIntegrationTest {
         NodeEndpoint startedNodeC = startNode("node-c", nodeC.getPort());
         broadcastUpdateToRunningNodes(mapNodes(nodeA, nodeB, startedNodeC), "node-a", ReplicationMode.SEMI_SYNC, 3, 1, 0, 0);
 
-        boolean followerCaughtUp = waitUntilValueAppears(startedNodeC, "semi-sync-key", "semi-sync-value", 3000);
+        boolean followerCaughtUp = waitUntilValueAppears(startedNodeC, "semi-sync-key", "semi-sync-value", 10000);
         assertThat(followerCaughtUp).isTrue();
     }
 

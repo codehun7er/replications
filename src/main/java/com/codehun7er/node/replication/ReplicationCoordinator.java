@@ -28,7 +28,7 @@ public class ReplicationCoordinator {
         this.nodeRuntimeState = nodeRuntimeState;
         this.keyValueStore = keyValueStore;
         this.pendingReplicationQueue = pendingReplicationQueue;
-        this.tcpRequestClient = new TcpRequestClient(500);
+        this.tcpRequestClient = new TcpRequestClient(2000);
         this.replicationAttemptExecutorService = Executors.newCachedThreadPool();
     }
 

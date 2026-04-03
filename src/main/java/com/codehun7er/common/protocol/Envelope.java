@@ -22,6 +22,10 @@ public class Envelope {
     private String sourceNodeId;
     private ClusterUpdatePayload clusterUpdatePayload;
     private Map<String, String> dumpData;
+    private VersionInfo version;
+    private Map<String, VersionInfo> dumpVersions;
+    private Long conflictCount;
+    private Long overwriteCount;
 
     public static Envelope okResponse(String requestId) {
         Envelope envelope = new Envelope();
@@ -163,5 +167,37 @@ public class Envelope {
 
     public void setDumpData(Map<String, String> dumpData) {
         this.dumpData = dumpData;
+    }
+
+    public VersionInfo getVersion() {
+        return version;
+    }
+
+    public void setVersion(VersionInfo version) {
+        this.version = version;
+    }
+
+    public Map<String, VersionInfo> getDumpVersions() {
+        return dumpVersions;
+    }
+
+    public void setDumpVersions(Map<String, VersionInfo> dumpVersions) {
+        this.dumpVersions = dumpVersions;
+    }
+
+    public Long getConflictCount() {
+        return conflictCount;
+    }
+
+    public void setConflictCount(Long conflictCount) {
+        this.conflictCount = conflictCount;
+    }
+
+    public Long getOverwriteCount() {
+        return overwriteCount;
+    }
+
+    public void setOverwriteCount(Long overwriteCount) {
+        this.overwriteCount = overwriteCount;
     }
 }

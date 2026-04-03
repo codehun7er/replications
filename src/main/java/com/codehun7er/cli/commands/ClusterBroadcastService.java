@@ -17,7 +17,7 @@ public class ClusterBroadcastService {
     private final TcpRequestClient tcpRequestClient;
 
     public ClusterBroadcastService() {
-        this.tcpRequestClient = new TcpRequestClient(1000);
+        this.tcpRequestClient = new TcpRequestClient(3000);
     }
 
     public List<String> broadcastClusterUpdate(ControllerClusterState controllerClusterState) {

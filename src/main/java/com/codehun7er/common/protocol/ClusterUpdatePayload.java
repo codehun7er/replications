@@ -2,7 +2,9 @@ package com.codehun7er.common.protocol;
 
 import com.codehun7er.node.replication.ReplicationMode;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public class ClusterUpdatePayload {
@@ -14,6 +16,11 @@ public class ClusterUpdatePayload {
     private int replicationDelayMinimumMilliseconds;
     private int replicationDelayMaximumMilliseconds;
     private int hotPathTimeoutMilliseconds;
+    private ClusterMode clusterMode;
+    private TopologyType topologyType;
+    private String starCenterNodeId;
+    private List<String> leaderNodeIds = new ArrayList<>();
+    private Map<String, List<String>> followerAssignmentsByLeaderId = new LinkedHashMap<>();
 
     public Map<String, NodeEndpoint> getNodesById() {
         return nodesById;
@@ -77,5 +84,45 @@ public class ClusterUpdatePayload {
 
     public void setHotPathTimeoutMilliseconds(int hotPathTimeoutMilliseconds) {
         this.hotPathTimeoutMilliseconds = hotPathTimeoutMilliseconds;
+    }
+
+    public ClusterMode getClusterMode() {
+        return clusterMode;
+    }
+
+    public void setClusterMode(ClusterMode clusterMode) {
+        this.clusterMode = clusterMode;
+    }
+
+    public TopologyType getTopologyType() {
+        return topologyType;
+    }
+
+    public void setTopologyType(TopologyType topologyType) {
+        this.topologyType = topologyType;
+    }
+
+    public String getStarCenterNodeId() {
+        return starCenterNodeId;
+    }
+
+    public void setStarCenterNodeId(String starCenterNodeId) {
+        this.starCenterNodeId = starCenterNodeId;
+    }
+
+    public List<String> getLeaderNodeIds() {
+        return leaderNodeIds;
+    }
+
+    public void setLeaderNodeIds(List<String> leaderNodeIds) {
+        this.leaderNodeIds = leaderNodeIds;
+    }
+
+    public Map<String, List<String>> getFollowerAssignmentsByLeaderId() {
+        return followerAssignmentsByLeaderId;
+    }
+
+    public void setFollowerAssignmentsByLeaderId(Map<String, List<String>> followerAssignmentsByLeaderId) {
+        this.followerAssignmentsByLeaderId = followerAssignmentsByLeaderId;
     }
 }

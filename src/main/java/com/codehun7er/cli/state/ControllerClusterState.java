@@ -1,21 +1,36 @@
 package com.codehun7er.cli.state;
 
+import com.codehun7er.common.protocol.ClusterMode;
 import com.codehun7er.common.protocol.ClusterUpdatePayload;
 import com.codehun7er.common.protocol.NodeEndpoint;
+import com.codehun7er.common.protocol.TopologyType;
 import com.codehun7er.node.replication.ReplicationConfig;
 import com.codehun7er.node.replication.ReplicationMode;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class ControllerClusterState {
     private final LinkedHashMap<String, NodeEndpoint> nodesById;
     private String leaderNodeId;
     private ReplicationConfig replicationConfig;
+    private ClusterMode clusterMode;
+    private TopologyType topologyType;
+    private String starCenterNodeId;
+    private Set<String> leaderNodeIds;
+    private Map<String, List<String>> followerAssignmentsByLeaderId;
 
     public ControllerClusterState() {
         this.nodesById = new LinkedHashMap<>();
         this.replicationConfig = ReplicationConfig.defaultConfig();
+        this.clusterMode = ClusterMode.SINGLE;
+        this.topologyType = TopologyType.MESH;
+        this.leaderNodeIds = new LinkedHashSet<>();
+        this.followerAssignmentsByLeaderId = new LinkedHashMap<>();
     }
 
     public synchronized void addNode(String nodeId, String host, int port) {
@@ -73,6 +88,63 @@ public class ControllerClusterState {
         replicationConfig.validateForClusterSize(Math.max(1, nodesById.size()));
     }
 
+    public synchronized void setClusterMode(ClusterMode clusterMode) {
+        this.clusterMode = clusterMode;
+    }
+
+    public synchronized void setTopologyType(TopologyType topologyType) {
+        this.topologyType = topologyType;
+    }
+
+    public synchronized void setStarCenterNodeId(String starCenterNodeId) {
+        if (starCenterNodeId != null && !nodesById.containsKey(starCenterNodeId)) {
+            throw new IllegalArgumentException("Unknown node: " + starCenterNodeId);
+        }
+        this.starCenterNodeId = starCenterNodeId;
+    }
+
+    public synchronized void setLeaders(List<String> leaderIds) {
+        for (String leaderId : leaderIds) {
+            if (!nodesById.containsKey(leaderId)) {
+                throw new IllegalArgumentException("Unknown node: " + leaderId);
+            }
+        }
+        this.leaderNodeIds = new LinkedHashSet<>(leaderIds);
+        autoAssignFollowers();
+    }
+
+    private void autoAssignFollowers() {
+        followerAssignmentsByLeaderId = new LinkedHashMap<>();
+        List<String> leaders = new ArrayList<>(leaderNodeIds);
+        for (String leaderId : leaders) {
+            followerAssignmentsByLeaderId.put(leaderId, new ArrayList<>());
+        }
+
+        if (leaders.isEmpty()) {
+            return;
+        }
+
+        int leaderIndex = 0;
+        for (String nodeId : nodesById.keySet()) {
+            if (!leaderNodeIds.contains(nodeId)) {
+                followerAssignmentsByLeaderId.get(leaders.get(leaderIndex % leaders.size())).add(nodeId);
+                leaderIndex++;
+            }
+        }
+    }
+
+    public synchronized ClusterMode getClusterMode() {
+        return clusterMode;
+    }
+
+    public synchronized TopologyType getTopologyType() {
+        return topologyType;
+    }
+
+    public synchronized Set<String> getLeaderNodeIds() {
+        return new LinkedHashSet<>(leaderNodeIds);
+    }
+
     public synchronized ClusterUpdatePayload toClusterUpdatePayload() {
         ClusterUpdatePayload clusterUpdatePayload = new ClusterUpdatePayload();
         clusterUpdatePayload.setNodesById(new LinkedHashMap<>(nodesById));
@@ -83,6 +155,11 @@ public class ControllerClusterState {
         clusterUpdatePayload.setReplicationDelayMinimumMilliseconds(replicationConfig.getReplicationDelayMinimumMilliseconds());
         clusterUpdatePayload.setReplicationDelayMaximumMilliseconds(replicationConfig.getReplicationDelayMaximumMilliseconds());
         clusterUpdatePayload.setHotPathTimeoutMilliseconds(replicationConfig.getHotPathTimeoutMilliseconds());
+        clusterUpdatePayload.setClusterMode(clusterMode);
+        clusterUpdatePayload.setTopologyType(topologyType);
+        clusterUpdatePayload.setStarCenterNodeId(starCenterNodeId);
+        clusterUpdatePayload.setLeaderNodeIds(new ArrayList<>(leaderNodeIds));
+        clusterUpdatePayload.setFollowerAssignmentsByLeaderId(new LinkedHashMap<>(followerAssignmentsByLeaderId));
         return clusterUpdatePayload;
     }
 
