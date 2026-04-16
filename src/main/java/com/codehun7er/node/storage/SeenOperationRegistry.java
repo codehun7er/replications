@@ -29,4 +29,8 @@ public class SeenOperationRegistry {
     public int size() {
         return firstSeenTimestampByOperationId.size();
     }
+
+    public void clear() {
+        firstSeenTimestampByOperationId.clear();
+    }
 }

@@ -12,10 +12,13 @@ import com.codehun7er.common.protocol.NodeEndpoint;
 import com.codehun7er.common.protocol.StatusCode;
 import com.codehun7er.common.protocol.TopologyType;
 import com.codehun7er.common.protocol.VersionInfo;
+import com.codehun7er.common.protocol.WriteQuorumMode;
+import com.codehun7er.common.protocol.HintSnapshotEntry;
 import com.codehun7er.node.replication.ReplicationMode;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,11 +56,20 @@ public class CommandExecutor {
                 case "setTopology" -> handleSetTopology(parsedCommand);
                 case "setStarCenter" -> handleSetStarCenter(parsedCommand);
                 case "setLeaders" -> handleSetLeaders(parsedCommand);
+                case "setHomeReplicas" -> handleSetHomeReplicas(parsedCommand);
+                case "setSpareNodes" -> handleSetSpareNodes(parsedCommand);
+                case "setQuorum" -> handleSetQuorum(parsedCommand);
+                case "setWriteQuorumMode" -> handleSetWriteQuorumMode(parsedCommand);
                 case "put" -> handlePut(parsedCommand);
                 case "get" -> handleGet(parsedCommand);
                 case "dump" -> handleDump(parsedCommand);
                 case "getAll" -> handleGetAll(parsedCommand);
                 case "clusterDump" -> handleClusterDump();
+                case "dumpHints" -> handleDumpHints(parsedCommand);
+                case "runHintedHandoff" -> handleRunHintedHandoff(parsedCommand);
+                case "showMerkleRoot" -> handleShowMerkleRoot(parsedCommand);
+                case "wipeNodeData" -> handleWipeNodeData(parsedCommand);
+                case "runAntiEntropyCluster" -> handleRunAntiEntropyCluster();
                 case "benchmark" -> handleBenchmark(parsedCommand);
                 case "exit", "quit" -> "exit";
                 default -> "Unknown command. Use 'help'";
@@ -79,16 +91,25 @@ public class CommandExecutor {
                 "setRF <int>",
                 "setSemiSyncAcks <int>",
                 "setReplicationDelayMs <min> <max>",
-                "setMode single|multi",
+                "setMode single|multi|leaderless",
                 "setTopology mesh|ring|star",
                 "setStarCenter <nodeId>",
                 "setLeaders <nodeId1> <nodeId2> ...",
+                "setHomeReplicas <id1> <id2> <id3> <id4> <id5>",
+                "setSpareNodes <id1> <id2>",
+                "setQuorum <W> <R>",
+                "setWriteQuorumMode strict|sloppy",
                 "put <key> <value> [--target <nodeId>] [--client <clientId>]",
                 "get <key> [--target <nodeId>] [--client <clientId>]",
                 "dump [--target <nodeId>]",
                 "getAll <key>",
                 "clusterDump",
-                "benchmark run",
+                "dumpHints [--target <nodeId>]",
+                "runHintedHandoff [--target <nodeId>]",
+                "showMerkleRoot <nodeId>",
+                "wipeNodeData <nodeId>",
+                "runAntiEntropyCluster",
+                "benchmark run | benchmark multi | benchmark leaderless",
                 "exit"
         );
     }
@@ -336,6 +357,162 @@ public class CommandExecutor {
         return String.join(System.lineSeparator(), lines);
     }
 
+    private String handleSetHomeReplicas(ParsedCommand parsedCommand) {
+        ensurePositionalArgumentCount(parsedCommand, 1);
+        controllerClusterState.setHomeReplicas(new ArrayList<>(parsedCommand.getPositionalArguments()));
+        List<String> failedNodeIds = clusterBroadcastService.broadcastClusterUpdate(controllerClusterState);
+        return failedNodeIds.isEmpty() ? "OK" : "OK with unreachable nodes: " + failedNodeIds;
+    }
+
+    private String handleSetSpareNodes(ParsedCommand parsedCommand) {
+        ensurePositionalArgumentCount(parsedCommand, 1);
+        controllerClusterState.setSpareNodes(new ArrayList<>(parsedCommand.getPositionalArguments()));
+        List<String> failedNodeIds = clusterBroadcastService.broadcastClusterUpdate(controllerClusterState);
+        return failedNodeIds.isEmpty() ? "OK" : "OK with unreachable nodes: " + failedNodeIds;
+    }
+
+    private String handleSetQuorum(ParsedCommand parsedCommand) {
+        ensurePositionalArgumentCount(parsedCommand, 2);
+        int writeQuorum = Integer.parseInt(parsedCommand.getPositionalArguments().get(0));
+        int readQuorum = Integer.parseInt(parsedCommand.getPositionalArguments().get(1));
+        controllerClusterState.setQuorum(writeQuorum, readQuorum);
+        List<String> failedNodeIds = clusterBroadcastService.broadcastClusterUpdate(controllerClusterState);
+        return failedNodeIds.isEmpty() ? "OK" : "OK with unreachable nodes: " + failedNodeIds;
+    }
+
+    private String handleSetWriteQuorumMode(ParsedCommand parsedCommand) {
+        ensurePositionalArgumentCount(parsedCommand, 1);
+        WriteQuorumMode writeQuorumMode = WriteQuorumMode.fromCliValue(parsedCommand.getPositionalArguments().get(0));
+        controllerClusterState.setWriteQuorumMode(writeQuorumMode);
+        List<String> failedNodeIds = clusterBroadcastService.broadcastClusterUpdate(controllerClusterState);
+        return failedNodeIds.isEmpty() ? "OK" : "OK with unreachable nodes: " + failedNodeIds;
+    }
+
+    private String handleDumpHints(ParsedCommand parsedCommand) throws IOException {
+        NodeEndpoint targetEndpoint = resolveTargetEndpoint(parsedCommand, false);
+        Envelope requestEnvelope = new Envelope();
+        requestEnvelope.setRequestId(UUID.randomUUID().toString());
+        requestEnvelope.setClientId("cli");
+        requestEnvelope.setType(MessageType.CLIENT_DUMP_HINTS);
+        Envelope responseEnvelope = tcpRequestClient.sendRequest(targetEndpoint, requestEnvelope);
+        if (responseEnvelope == null || responseEnvelope.getStatus() != StatusCode.OK) {
+            return formatResponse(responseEnvelope);
+        }
+        List<HintSnapshotEntry> hintSnapshot = responseEnvelope.getHintSnapshot();
+        if (hintSnapshot == null || hintSnapshot.isEmpty()) {
+            return "OK (no hints)";
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add("OK hints=" + hintSnapshot.size());
+        for (HintSnapshotEntry entry : hintSnapshot) {
+            lines.add("  " + entry.getKey() + " = " + entry.getValue()
+                    + " version=" + entry.getVersion()
+                    + " intendedHome=" + entry.getIntendedHomeNodeId());
+        }
+        return String.join(System.lineSeparator(), lines);
+    }
+
+    private String handleRunHintedHandoff(ParsedCommand parsedCommand) throws IOException {
+        List<String> spareNodeIds = controllerClusterState.getSpareNodeIds();
+        if (spareNodeIds.isEmpty()) {
+            throw new IllegalArgumentException("No spare nodes configured — hinted handoff is only meaningful in leaderless mode");
+        }
+        String explicitTargetNodeId = parsedCommand.getOptionValueByName().get("target");
+        int totalDelivered = 0;
+        int totalFailed = 0;
+
+        for (String spareNodeId : spareNodeIds) {
+            NodeEndpoint spareEndpoint = controllerClusterState.getNodeEndpoint(spareNodeId);
+            if (spareEndpoint == null) {
+                continue;
+            }
+            Envelope requestEnvelope = new Envelope();
+            requestEnvelope.setRequestId(UUID.randomUUID().toString());
+            requestEnvelope.setClientId("cli");
+            requestEnvelope.setType(MessageType.CLIENT_RUN_HINTED_HANDOFF);
+            if (explicitTargetNodeId != null) {
+                requestEnvelope.setTargetNodeId(explicitTargetNodeId);
+            }
+            try {
+                Envelope responseEnvelope = tcpRequestClient.sendRequest(spareEndpoint, requestEnvelope);
+                if (responseEnvelope != null && responseEnvelope.getStatus() == StatusCode.OK) {
+                    if (responseEnvelope.getHintsDelivered() != null) {
+                        totalDelivered += responseEnvelope.getHintsDelivered();
+                    }
+                    if (responseEnvelope.getHintsFailed() != null) {
+                        totalFailed += responseEnvelope.getHintsFailed();
+                    }
+                }
+            } catch (IOException unreachableSpareNode) {
+                System.err.println("runHintedHandoff: unreachable spare " + spareNodeId + ": " + unreachableSpareNode.getMessage());
+            }
+        }
+        return "OK delivered=" + totalDelivered + " failed=" + totalFailed;
+    }
+
+    private String handleShowMerkleRoot(ParsedCommand parsedCommand) throws IOException {
+        ensurePositionalArgumentCount(parsedCommand, 1);
+        String targetNodeId = parsedCommand.getPositionalArguments().get(0);
+        NodeEndpoint targetEndpoint = controllerClusterState.getNodeEndpoint(targetNodeId);
+        if (targetEndpoint == null) {
+            throw new IllegalArgumentException("Unknown target node: " + targetNodeId);
+        }
+        Envelope requestEnvelope = new Envelope();
+        requestEnvelope.setRequestId(UUID.randomUUID().toString());
+        requestEnvelope.setClientId("cli");
+        requestEnvelope.setType(MessageType.MERKLE_ROOT_REQUEST);
+        Envelope responseEnvelope = tcpRequestClient.sendRequest(targetEndpoint, requestEnvelope);
+        if (responseEnvelope == null || responseEnvelope.getStatus() != StatusCode.OK) {
+            return formatResponse(responseEnvelope);
+        }
+        return "OK merkleRoot=" + responseEnvelope.getMerkleRootHash();
+    }
+
+    private String handleWipeNodeData(ParsedCommand parsedCommand) throws IOException {
+        ensurePositionalArgumentCount(parsedCommand, 1);
+        String targetNodeId = parsedCommand.getPositionalArguments().get(0);
+        NodeEndpoint targetEndpoint = controllerClusterState.getNodeEndpoint(targetNodeId);
+        if (targetEndpoint == null) {
+            throw new IllegalArgumentException("Unknown target node: " + targetNodeId);
+        }
+        Envelope requestEnvelope = new Envelope();
+        requestEnvelope.setRequestId(UUID.randomUUID().toString());
+        requestEnvelope.setClientId("cli");
+        requestEnvelope.setType(MessageType.CLIENT_WIPE_DATA);
+        Envelope responseEnvelope = tcpRequestClient.sendRequest(targetEndpoint, requestEnvelope);
+        return formatResponse(responseEnvelope);
+    }
+
+    private String handleRunAntiEntropyCluster() throws IOException {
+        List<String> homeReplicaNodeIds = controllerClusterState.getHomeReplicaNodeIds();
+        if (homeReplicaNodeIds.isEmpty()) {
+            throw new IllegalArgumentException("No home replicas configured — anti-entropy is only meaningful in leaderless mode");
+        }
+        List<String> sortedHomeReplicaNodeIds = new ArrayList<>(homeReplicaNodeIds);
+        Collections.sort(sortedHomeReplicaNodeIds);
+        NodeEndpoint coordinatorEndpoint = null;
+        for (String homeReplicaNodeId : sortedHomeReplicaNodeIds) {
+            NodeEndpoint candidate = controllerClusterState.getNodeEndpoint(homeReplicaNodeId);
+            if (candidate != null) {
+                coordinatorEndpoint = candidate;
+                break;
+            }
+        }
+        if (coordinatorEndpoint == null) {
+            throw new IllegalArgumentException("No reachable home replica endpoint");
+        }
+        Envelope requestEnvelope = new Envelope();
+        requestEnvelope.setRequestId(UUID.randomUUID().toString());
+        requestEnvelope.setClientId("cli");
+        requestEnvelope.setType(MessageType.CLIENT_RUN_ANTI_ENTROPY);
+        Envelope responseEnvelope = tcpRequestClient.sendRequest(coordinatorEndpoint, requestEnvelope);
+        if (responseEnvelope == null || responseEnvelope.getStatus() != StatusCode.OK) {
+            return formatResponse(responseEnvelope);
+        }
+        Integer recoveredKeys = responseEnvelope.getAntiEntropyRecoveredKeys();
+        return "OK recoveredKeys=" + (recoveredKeys == null ? 0 : recoveredKeys);
+    }
+
     private String handleBenchmark(ParsedCommand parsedCommand) throws IOException {
         if (parsedCommand.getPositionalArguments().isEmpty()) {
             throw new IllegalArgumentException("Usage: benchmark run | benchmark multi");
@@ -348,8 +525,11 @@ public class CommandExecutor {
         } else if ("multi".equals(subCommand)) {
             List<BenchmarkResult> benchmarkResults = benchmarkRunner.runMultiLeaderBenchmarks();
             return "Multi-leader benchmark completed. Scenarios=" + benchmarkResults.size() + " results=benchmarks/multi_leader_results.csv";
+        } else if ("leaderless".equals(subCommand)) {
+            List<BenchmarkResult> benchmarkResults = benchmarkRunner.runLeaderlessBenchmarks();
+            return "Leaderless benchmark completed. Scenarios=" + benchmarkResults.size() + " results=benchmarks/leaderless_results.csv";
         } else {
-            throw new IllegalArgumentException("Usage: benchmark run | benchmark multi");
+            throw new IllegalArgumentException("Usage: benchmark run | benchmark multi | benchmark leaderless");
         }
     }
 

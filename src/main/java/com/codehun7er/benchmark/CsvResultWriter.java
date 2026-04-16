@@ -8,7 +8,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class CsvResultWriter {
-    private static final String CSV_HEADER = "replicationMode,rf,k,threads,putRatio,totalOps,throughputOpsSec,avgMs,p50Ms,p75Ms,p95Ms,p99Ms,clusterMode,topology,keySpace,conflictCount,overwriteCount";
+    private static final String CSV_HEADER = String.join(",",
+            "replicationMode", "rf", "k", "threads", "putRatio", "totalOps",
+            "throughputOpsSec", "avgMs", "p50Ms", "p75Ms", "p95Ms", "p99Ms",
+            "clusterMode", "topology", "keySpace",
+            "conflictCount", "overwriteCount",
+            "writeQuorum", "readQuorum", "writeQuorumMode", "scenarioLabel",
+            "staleReadCount", "readRepairCount",
+            "hintsCreated", "hintsDelivered",
+            "antiEntropyRuns", "antiEntropyRecoveredKeys", "nodeRecoveryTimeMs");
 
     public void writeResults(Path filePath, List<BenchmarkResult> benchmarkResults) throws IOException {
         Files.createDirectories(filePath.getParent());

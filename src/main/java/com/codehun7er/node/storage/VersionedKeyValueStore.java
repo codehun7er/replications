@@ -61,4 +61,9 @@ public class VersionedKeyValueStore {
         overwriteCount.set(0);
         totalPutCount.set(0);
     }
+
+    public void clear() {
+        versionedValueByKey.clear();
+        resetMetrics();
+    }
 }

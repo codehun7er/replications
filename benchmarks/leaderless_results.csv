@@ -1,0 +1,10 @@
+replicationMode,rf,k,threads,putRatio,totalOps,throughputOpsSec,avgMs,p50Ms,p75Ms,p95Ms,p99Ms,clusterMode,topology,keySpace,conflictCount,overwriteCount,writeQuorum,readQuorum,writeQuorumMode,scenarioLabel,staleReadCount,readRepairCount,hintsCreated,hintsDelivered,antiEntropyRuns,antiEntropyRecoveredKeys,nodeRecoveryTimeMs
+async,1,1,16,0.80,200000,1019.65,15.69,3.44,4.14,31.85,84.55,leaderless,,10000,521754,653216,3,3,strict,partA-strict-W3-R3-put0.8,164,164,0,0,0,0,0
+async,1,1,16,0.20,200000,906.29,17.65,3.64,5.08,39.46,126.69,leaderless,,10000,660154,825621,3,3,strict,partA-strict-W3-R3-put0.2,365,365,0,0,0,0,0
+async,1,1,16,0.80,200000,895.82,17.86,3.73,5.85,35.56,304.32,leaderless,,10000,1222109,1528357,4,2,strict,partA-strict-W4-R2-put0.8,465,465,0,0,0,0,0
+async,1,1,16,0.20,200000,912.12,17.54,3.72,6.28,27.64,151.37,leaderless,,10000,1364713,1706477,4,2,strict,partA-strict-W4-R2-put0.2,524,524,0,0,0,0,0
+async,1,1,16,0.80,200000,949.78,16.84,3.92,6.43,27.29,157.22,leaderless,,10000,1951871,2440121,5,1,strict,partA-strict-W5-R1-put0.8,524,524,0,0,0,0,0
+async,1,1,16,0.20,200000,908.34,17.61,4.02,7.64,29.91,144.97,leaderless,,10000,2097309,2622273,5,1,strict,partA-strict-W5-R1-put0.2,524,524,0,0,0,0,0
+async,1,1,16,0.80,200000,1321.23,12.11,3.03,4.23,17.71,250.14,leaderless,,10000,2047649,2586592,3,3,strict,partB-strict-W3-R3-put0.8-oneHomeDown,630,630,0,0,0,0,0
+async,1,1,16,0.80,200000,1460.89,10.95,3.05,3.99,15.88,137.15,leaderless,,10000,2416088,3077750,3,3,sloppy,partB-sloppy-W3-R3-put0.8-oneHomeDown,775,775,357,0,0,0,0
+async,1,1,16,0.00,0,0.00,0.00,0.00,0.00,0.00,0.00,leaderless,,10000,0,0,3,3,strict,partC-recovery,0,0,0,0,1,63694,7415

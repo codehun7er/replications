@@ -6,9 +6,11 @@ import com.codehun7er.common.protocol.Envelope;
 import com.codehun7er.common.protocol.MessageType;
 import com.codehun7er.common.protocol.NodeEndpoint;
 import com.codehun7er.common.protocol.StatusCode;
+import com.codehun7er.common.protocol.WriteQuorumMode;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,6 +23,15 @@ public class WorkloadGenerator {
     public BenchmarkResult runScenario(BenchmarkScenario benchmarkScenario, NodeEndpoint leaderEndpoint,
                                         List<NodeEndpoint> allNodeEndpoints) {
         return runScenario(benchmarkScenario, leaderEndpoint, allNodeEndpoints, null);
+    }
+
+    public BenchmarkResult runLeaderlessScenario(BenchmarkScenario benchmarkScenario,
+                                                  List<NodeEndpoint> homeReplicaEndpoints,
+                                                  List<NodeEndpoint> allNodeEndpoints) {
+        if (homeReplicaEndpoints == null || homeReplicaEndpoints.isEmpty()) {
+            throw new IllegalArgumentException("At least one home replica endpoint is required");
+        }
+        return runScenario(benchmarkScenario, homeReplicaEndpoints.get(0), allNodeEndpoints, homeReplicaEndpoints);
     }
 
     public BenchmarkResult runScenario(BenchmarkScenario benchmarkScenario, NodeEndpoint leaderEndpoint,
@@ -66,13 +77,23 @@ public class WorkloadGenerator {
                     NodeEndpoint targetEndpoint;
                     if (executePutOperation) {
                         if (leaderEndpoints != null && !leaderEndpoints.isEmpty()) {
-                            int homeIndex = Math.abs(requestEnvelope.getKey().hashCode()) % leaderEndpoints.size();
-                            targetEndpoint = leaderEndpoints.get(homeIndex);
+                            if (benchmarkScenario.clusterMode() == ClusterMode.LEADERLESS) {
+
+                                targetEndpoint = leaderEndpoints.get(ThreadLocalRandom.current().nextInt(leaderEndpoints.size()));
+                            } else {
+                                int homeIndex = Math.abs(requestEnvelope.getKey().hashCode()) % leaderEndpoints.size();
+                                targetEndpoint = leaderEndpoints.get(homeIndex);
+                            }
                         } else {
                             targetEndpoint = leaderEndpoint;
                         }
                     } else {
-                        targetEndpoint = allNodeEndpoints.get(ThreadLocalRandom.current().nextInt(allNodeEndpoints.size()));
+                        if (benchmarkScenario.clusterMode() == ClusterMode.LEADERLESS && leaderEndpoints != null && !leaderEndpoints.isEmpty()) {
+
+                            targetEndpoint = leaderEndpoints.get(ThreadLocalRandom.current().nextInt(leaderEndpoints.size()));
+                        } else {
+                            targetEndpoint = allNodeEndpoints.get(ThreadLocalRandom.current().nextInt(allNodeEndpoints.size()));
+                        }
                     }
 
                     long requestStartNanoseconds = System.nanoTime();
@@ -104,11 +125,32 @@ public class WorkloadGenerator {
 
         long conflictCount = 0;
         long overwriteCount = 0;
+        long staleReadCount = 0;
+        long readRepairCount = 0;
+        long hintsCreatedCount = 0;
+        long hintsDeliveredCount = 0;
+        long antiEntropyRunCount = 0;
+        long antiEntropyRecoveredKeyCount = 0;
+
         if (benchmarkScenario.clusterMode() == ClusterMode.MULTI && leaderEndpoints != null) {
             for (NodeEndpoint ep : leaderEndpoints) {
-                long[] metrics = fetchMetrics(ep);
-                conflictCount += metrics[0];
-                overwriteCount += metrics[1];
+                AggregatedMetrics aggregatedMetrics = fetchAggregatedMetrics(ep);
+                conflictCount += aggregatedMetrics.conflictCount();
+                overwriteCount += aggregatedMetrics.overwriteCount();
+            }
+        }
+        if (benchmarkScenario.clusterMode() == ClusterMode.LEADERLESS) {
+
+            for (NodeEndpoint nodeEndpoint : allNodeEndpoints) {
+                AggregatedMetrics aggregatedMetrics = fetchAggregatedMetrics(nodeEndpoint);
+                conflictCount += aggregatedMetrics.conflictCount();
+                overwriteCount += aggregatedMetrics.overwriteCount();
+                staleReadCount += aggregatedMetrics.staleReadCount();
+                readRepairCount += aggregatedMetrics.readRepairCount();
+                hintsCreatedCount += aggregatedMetrics.hintsCreatedCount();
+                hintsDeliveredCount += aggregatedMetrics.hintsDeliveredCount();
+                antiEntropyRunCount = Math.max(antiEntropyRunCount, aggregatedMetrics.antiEntropyRunCount());
+                antiEntropyRecoveredKeyCount += aggregatedMetrics.antiEntropyRecoveredKeyCount();
             }
         }
 
@@ -129,11 +171,22 @@ public class WorkloadGenerator {
                 benchmarkScenario.topologyType(),
                 benchmarkScenario.keySpace(),
                 conflictCount,
-                overwriteCount
+                overwriteCount,
+                benchmarkScenario.writeQuorum(),
+                benchmarkScenario.readQuorum(),
+                benchmarkScenario.writeQuorumMode(),
+                benchmarkScenario.scenarioLabel(),
+                staleReadCount,
+                readRepairCount,
+                hintsCreatedCount,
+                hintsDeliveredCount,
+                antiEntropyRunCount,
+                antiEntropyRecoveredKeyCount,
+                0
         );
     }
 
-    private long[] fetchMetrics(NodeEndpoint endpoint) {
+    private AggregatedMetrics fetchAggregatedMetrics(NodeEndpoint endpoint) {
         try {
             TcpRequestClient client = new TcpRequestClient(5000);
             Envelope request = new Envelope();
@@ -144,10 +197,32 @@ public class WorkloadGenerator {
             if (response != null && response.getStatus() == StatusCode.OK) {
                 long conflicts = response.getConflictCount() != null ? response.getConflictCount() : 0;
                 long overwrites = response.getOverwriteCount() != null ? response.getOverwriteCount() : 0;
-                return new long[]{conflicts, overwrites};
+                Map<String, Long> leaderlessMetrics = response.getMetrics();
+                long staleReads = readMetric(leaderlessMetrics, "staleReads");
+                long readRepairs = readMetric(leaderlessMetrics, "readRepairs");
+                long hintsCreated = readMetric(leaderlessMetrics, "hintsCreated");
+                long hintsDelivered = readMetric(leaderlessMetrics, "hintsDelivered");
+                long antiEntropyRuns = readMetric(leaderlessMetrics, "antiEntropyRuns");
+                long antiEntropyRecoveredKeys = readMetric(leaderlessMetrics, "antiEntropyRecoveredKeys");
+                return new AggregatedMetrics(conflicts, overwrites, staleReads, readRepairs,
+                        hintsCreated, hintsDelivered, antiEntropyRuns, antiEntropyRecoveredKeys);
             }
         } catch (IOException ignored) {
         }
-        return new long[]{0, 0};
+        return new AggregatedMetrics(0, 0, 0, 0, 0, 0, 0, 0);
     }
+
+    private long readMetric(Map<String, Long> metrics, String key) {
+        if (metrics == null) {
+            return 0;
+        }
+        Long value = metrics.get(key);
+        return value == null ? 0 : value;
+    }
+
+    private record AggregatedMetrics(long conflictCount, long overwriteCount, long staleReadCount,
+                                      long readRepairCount, long hintsCreatedCount, long hintsDeliveredCount,
+                                      long antiEntropyRunCount, long antiEntropyRecoveredKeyCount) {
+    }
+
 }

@@ -13,13 +13,15 @@ import com.codehun7er.node.storage.VersionedKeyValueStore;
 import com.codehun7er.node.storage.VersionedValue;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MultiLeaderReplicationCoordinator {
+public class MultiLeaderReplicationCoordinator implements ReplicationCoordinator {
     private final NodeRuntimeState nodeRuntimeState;
     private final VersionedKeyValueStore versionedKeyValueStore;
     private final LamportClock lamportClock;
@@ -42,7 +44,8 @@ public class MultiLeaderReplicationCoordinator {
         this.replicationExecutorService = Executors.newCachedThreadPool();
     }
 
-    public Envelope processClientPut(Envelope requestEnvelope) {
+    @Override
+    public Envelope handleClientPut(Envelope requestEnvelope) {
         if (requestEnvelope.getKey() == null || requestEnvelope.getKey().isBlank() || requestEnvelope.getKey().contains(" ")) {
             return Envelope.errorResponse(requestEnvelope.getRequestId(), ErrorCode.BAD_REQUEST, "Key must be non-empty and must not contain spaces");
         }
@@ -59,10 +62,10 @@ public class MultiLeaderReplicationCoordinator {
         String localNodeId = nodeRuntimeState.getLocalNodeId();
         long lamport = lamportClock.tick();
         String value = requestEnvelope.getValue() == null ? "" : requestEnvelope.getValue();
-        VersionedValue versionedValue = new VersionedValue(value, lamport, localNodeId);
+        String operationId = UUID.randomUUID().toString();
+        VersionedValue versionedValue = new VersionedValue(value, lamport, localNodeId, operationId);
         versionedKeyValueStore.putIfWins(requestEnvelope.getKey(), versionedValue);
 
-        String operationId = UUID.randomUUID().toString();
         seenOperationRegistry.registerIfAbsent(operationId);
 
         Envelope replicationEnvelope = buildReplicationEnvelope(operationId, localNodeId, localNodeId, requestEnvelope.getKey(), value, lamport, localNodeId);
@@ -82,7 +85,48 @@ public class MultiLeaderReplicationCoordinator {
         return Envelope.okResponse(requestEnvelope.getRequestId());
     }
 
-    public void forwardReplicationPut(Envelope replPutEnvelope) {
+    @Override
+    public Envelope handleClientGet(Envelope requestEnvelope) {
+        if (requestEnvelope.getKey() == null || requestEnvelope.getKey().isBlank()) {
+            return Envelope.errorResponse(requestEnvelope.getRequestId(), ErrorCode.BAD_REQUEST, "GET requires non-empty key");
+        }
+
+        Envelope responseEnvelope = Envelope.okResponse(requestEnvelope.getRequestId());
+        responseEnvelope.setKey(requestEnvelope.getKey());
+        VersionedValue versionedValue = versionedKeyValueStore.get(requestEnvelope.getKey());
+        if (versionedValue != null) {
+            responseEnvelope.setValue(versionedValue.value());
+            responseEnvelope.setVersion(new VersionInfo(versionedValue.lamport(), versionedValue.nodeId()));
+        }
+        return responseEnvelope;
+    }
+
+    @Override
+    public Envelope handleClientDump(Envelope requestEnvelope) {
+        Map<String, VersionedValue> snapshot = versionedKeyValueStore.snapshot();
+        Map<String, String> dumpData = new LinkedHashMap<>();
+        Map<String, VersionInfo> dumpVersions = new LinkedHashMap<>();
+        for (Map.Entry<String, VersionedValue> entry : snapshot.entrySet()) {
+            dumpData.put(entry.getKey(), entry.getValue().value());
+            dumpVersions.put(entry.getKey(), new VersionInfo(entry.getValue().lamport(), entry.getValue().nodeId()));
+        }
+        Envelope responseEnvelope = Envelope.dumpResponse(requestEnvelope.getRequestId(), dumpData);
+        responseEnvelope.setDumpVersions(dumpVersions);
+        responseEnvelope.setConflictCount(versionedKeyValueStore.getConflictCount());
+        responseEnvelope.setOverwriteCount(versionedKeyValueStore.getOverwriteCount());
+        return responseEnvelope;
+    }
+
+    @Override
+    public Envelope handleReplicationPut(Envelope replPutEnvelope) {
+        forwardReplicationPut(replPutEnvelope);
+        Envelope responseEnvelope = Envelope.okResponse(replPutEnvelope.getRequestId());
+        responseEnvelope.setSourceNodeId(nodeRuntimeState.getLocalNodeId());
+        responseEnvelope.setOperationId(replPutEnvelope.getOperationId());
+        return responseEnvelope;
+    }
+
+    private void forwardReplicationPut(Envelope replPutEnvelope) {
         String operationId = replPutEnvelope.getOperationId();
 
         if (!seenOperationRegistry.registerIfAbsent(operationId)) {
@@ -96,7 +140,7 @@ public class MultiLeaderReplicationCoordinator {
 
         String value = replPutEnvelope.getValue() == null ? "" : replPutEnvelope.getValue();
         if (version != null) {
-            VersionedValue versionedValue = new VersionedValue(value, version.getLamport(), version.getNodeId());
+            VersionedValue versionedValue = new VersionedValue(value, version.getLamport(), version.getNodeId(), operationId);
             versionedKeyValueStore.putIfWins(replPutEnvelope.getKey(), versionedValue);
         }
 
@@ -156,6 +200,7 @@ public class MultiLeaderReplicationCoordinator {
         }
     }
 
+    @Override
     public void shutdown() {
         replicationExecutorService.shutdownNow();
     }

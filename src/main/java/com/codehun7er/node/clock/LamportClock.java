@@ -16,4 +16,8 @@ public class LamportClock {
     public long current() {
         return counter.get();
     }
+
+    public void reset() {
+        counter.set(0);
+    }
 }

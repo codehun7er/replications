@@ -48,6 +48,11 @@ public class NodeRequestRouter {
     private boolean isClientRequestType(MessageType messageType) {
         return messageType == MessageType.CLIENT_PUT
                 || messageType == MessageType.CLIENT_GET
-                || messageType == MessageType.CLIENT_DUMP;
+                || messageType == MessageType.CLIENT_DUMP
+                || messageType == MessageType.CLIENT_DUMP_HINTS
+                || messageType == MessageType.CLIENT_RUN_HINTED_HANDOFF
+                || messageType == MessageType.CLIENT_WIPE_DATA
+                || messageType == MessageType.CLIENT_RUN_ANTI_ENTROPY
+                || messageType == MessageType.CLIENT_RESET_METRICS;
     }
 }

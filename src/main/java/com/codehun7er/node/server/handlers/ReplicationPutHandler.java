@@ -1,29 +1,23 @@
 package com.codehun7er.node.server.handlers;
 
+import com.codehun7er.common.delay.ReplicationDelayInjector;
+import com.codehun7er.common.protocol.ClusterMode;
 import com.codehun7er.common.protocol.Envelope;
 import com.codehun7er.common.protocol.ErrorCode;
-import com.codehun7er.node.replication.MultiLeaderReplicationCoordinator;
-import com.codehun7er.node.replication.ReplicationConfig;
+import com.codehun7er.node.replication.ReplicationCoordinator;
 import com.codehun7er.node.server.NodeMessageHandler;
 import com.codehun7er.node.state.NodeRuntimeState;
-import com.codehun7er.node.storage.KeyValueStore;
-import com.codehun7er.node.storage.SeenOperationRegistry;
 
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.Map;
 
 public class ReplicationPutHandler implements NodeMessageHandler {
     private final NodeRuntimeState nodeRuntimeState;
-    private final KeyValueStore keyValueStore;
-    private final SeenOperationRegistry seenOperationRegistry;
-    private final MultiLeaderReplicationCoordinator multiLeaderReplicationCoordinator;
+    private final Map<ClusterMode, ReplicationCoordinator> replicationCoordinatorByClusterMode;
 
-    public ReplicationPutHandler(NodeRuntimeState nodeRuntimeState, KeyValueStore keyValueStore,
-                                  SeenOperationRegistry seenOperationRegistry,
-                                  MultiLeaderReplicationCoordinator multiLeaderReplicationCoordinator) {
+    public ReplicationPutHandler(NodeRuntimeState nodeRuntimeState,
+                                  Map<ClusterMode, ReplicationCoordinator> replicationCoordinatorByClusterMode) {
         this.nodeRuntimeState = nodeRuntimeState;
-        this.keyValueStore = keyValueStore;
-        this.seenOperationRegistry = seenOperationRegistry;
-        this.multiLeaderReplicationCoordinator = multiLeaderReplicationCoordinator;
+        this.replicationCoordinatorByClusterMode = replicationCoordinatorByClusterMode;
     }
 
     @Override
@@ -36,41 +30,12 @@ public class ReplicationPutHandler implements NodeMessageHandler {
             return Envelope.errorResponse(requestEnvelope.getRequestId(), ErrorCode.BAD_REQUEST, "Replication request requires key");
         }
 
-        applyFollowerDelay();
+        ReplicationDelayInjector.applyConfiguredDelay(nodeRuntimeState.getReplicationConfigSnapshot());
 
-        if (nodeRuntimeState.isMultiMode()) {
-            multiLeaderReplicationCoordinator.forwardReplicationPut(requestEnvelope);
-        } else {
-            if (seenOperationRegistry.registerIfAbsent(requestEnvelope.getOperationId())) {
-                keyValueStore.put(requestEnvelope.getKey(), requestEnvelope.getValue() == null ? "" : requestEnvelope.getValue());
-            }
+        ReplicationCoordinator replicationCoordinator = replicationCoordinatorByClusterMode.get(nodeRuntimeState.getClusterMode());
+        if (replicationCoordinator == null) {
+            return Envelope.errorResponse(requestEnvelope.getRequestId(), ErrorCode.INVALID_MODE, "No coordinator registered for current cluster mode");
         }
-
-        Envelope responseEnvelope = Envelope.okResponse(requestEnvelope.getRequestId());
-        responseEnvelope.setSourceNodeId(nodeRuntimeState.getLocalNodeId());
-        responseEnvelope.setOperationId(requestEnvelope.getOperationId());
-        return responseEnvelope;
-    }
-
-    private void applyFollowerDelay() {
-        ReplicationConfig replicationConfig = nodeRuntimeState.getReplicationConfigSnapshot();
-        int minimumDelayMilliseconds = replicationConfig.getReplicationDelayMinimumMilliseconds();
-        int maximumDelayMilliseconds = replicationConfig.getReplicationDelayMaximumMilliseconds();
-        if (maximumDelayMilliseconds <= 0) {
-            return;
-        }
-
-        int randomDelayMilliseconds;
-        if (minimumDelayMilliseconds == maximumDelayMilliseconds) {
-            randomDelayMilliseconds = minimumDelayMilliseconds;
-        } else {
-            randomDelayMilliseconds = ThreadLocalRandom.current().nextInt(minimumDelayMilliseconds, maximumDelayMilliseconds + 1);
-        }
-
-        try {
-            Thread.sleep(randomDelayMilliseconds);
-        } catch (InterruptedException interruptedException) {
-            Thread.currentThread().interrupt();
-        }
+        return replicationCoordinator.handleReplicationPut(requestEnvelope);
     }
 }

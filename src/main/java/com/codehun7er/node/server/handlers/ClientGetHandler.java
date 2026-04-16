@@ -1,46 +1,30 @@
 package com.codehun7er.node.server.handlers;
 
+import com.codehun7er.common.protocol.ClusterMode;
 import com.codehun7er.common.protocol.Envelope;
 import com.codehun7er.common.protocol.ErrorCode;
-import com.codehun7er.common.protocol.VersionInfo;
+import com.codehun7er.node.replication.ReplicationCoordinator;
 import com.codehun7er.node.server.NodeMessageHandler;
 import com.codehun7er.node.state.NodeRuntimeState;
-import com.codehun7er.node.storage.KeyValueStore;
-import com.codehun7er.node.storage.VersionedKeyValueStore;
-import com.codehun7er.node.storage.VersionedValue;
+
+import java.util.Map;
 
 public class ClientGetHandler implements NodeMessageHandler {
-    private final KeyValueStore keyValueStore;
-    private final VersionedKeyValueStore versionedKeyValueStore;
+    private final Map<ClusterMode, ReplicationCoordinator> replicationCoordinatorByClusterMode;
     private final NodeRuntimeState nodeRuntimeState;
 
-    public ClientGetHandler(KeyValueStore keyValueStore, VersionedKeyValueStore versionedKeyValueStore, NodeRuntimeState nodeRuntimeState) {
-        this.keyValueStore = keyValueStore;
-        this.versionedKeyValueStore = versionedKeyValueStore;
+    public ClientGetHandler(Map<ClusterMode, ReplicationCoordinator> replicationCoordinatorByClusterMode,
+                            NodeRuntimeState nodeRuntimeState) {
+        this.replicationCoordinatorByClusterMode = replicationCoordinatorByClusterMode;
         this.nodeRuntimeState = nodeRuntimeState;
     }
 
     @Override
     public Envelope handle(Envelope requestEnvelope) {
-        if (requestEnvelope.getKey() == null || requestEnvelope.getKey().isBlank()) {
-            return Envelope.errorResponse(requestEnvelope.getRequestId(), ErrorCode.BAD_REQUEST, "GET requires non-empty key");
+        ReplicationCoordinator replicationCoordinator = replicationCoordinatorByClusterMode.get(nodeRuntimeState.getClusterMode());
+        if (replicationCoordinator == null) {
+            return Envelope.errorResponse(requestEnvelope.getRequestId(), ErrorCode.INVALID_MODE, "No coordinator registered for current cluster mode");
         }
-
-        Envelope responseEnvelope = Envelope.okResponse(requestEnvelope.getRequestId());
-        responseEnvelope.setKey(requestEnvelope.getKey());
-
-        if (nodeRuntimeState.isMultiMode()) {
-            VersionedValue versionedValue = versionedKeyValueStore.get(requestEnvelope.getKey());
-            if (versionedValue != null) {
-                responseEnvelope.setValue(versionedValue.value());
-                responseEnvelope.setVersion(new VersionInfo(versionedValue.lamport(), versionedValue.nodeId()));
-            } else {
-                responseEnvelope.setValue(null);
-            }
-        } else {
-            responseEnvelope.setValue(keyValueStore.get(requestEnvelope.getKey()));
-        }
-
-        return responseEnvelope;
+        return replicationCoordinator.handleClientGet(requestEnvelope);
     }
 }

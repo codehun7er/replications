@@ -3,6 +3,7 @@ package com.codehun7er.common.protocol;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -26,6 +27,19 @@ public class Envelope {
     private Map<String, VersionInfo> dumpVersions;
     private Long conflictCount;
     private Long overwriteCount;
+
+    private String intendedHomeNodeId;
+    private String targetNodeId;
+    private List<HintSnapshotEntry> hintSnapshot;
+    private String merkleRootHash;
+    private List<String> merkleLeafHashes;
+    private Integer merkleBucketIndex;
+    private List<MerkleRecordEntry> merkleBucketRecords;
+    private Integer antiEntropyRecoveredKeys;
+    private Integer hintsDelivered;
+    private Integer hintsFailed;
+    private Map<String, Long> metrics;
+    private String payloadOperationId;
 
     public static Envelope okResponse(String requestId) {
         Envelope envelope = new Envelope();
@@ -199,5 +213,101 @@ public class Envelope {
 
     public void setOverwriteCount(Long overwriteCount) {
         this.overwriteCount = overwriteCount;
+    }
+
+    public String getIntendedHomeNodeId() {
+        return intendedHomeNodeId;
+    }
+
+    public void setIntendedHomeNodeId(String intendedHomeNodeId) {
+        this.intendedHomeNodeId = intendedHomeNodeId;
+    }
+
+    public String getTargetNodeId() {
+        return targetNodeId;
+    }
+
+    public void setTargetNodeId(String targetNodeId) {
+        this.targetNodeId = targetNodeId;
+    }
+
+    public List<HintSnapshotEntry> getHintSnapshot() {
+        return hintSnapshot;
+    }
+
+    public void setHintSnapshot(List<HintSnapshotEntry> hintSnapshot) {
+        this.hintSnapshot = hintSnapshot;
+    }
+
+    public String getMerkleRootHash() {
+        return merkleRootHash;
+    }
+
+    public void setMerkleRootHash(String merkleRootHash) {
+        this.merkleRootHash = merkleRootHash;
+    }
+
+    public List<String> getMerkleLeafHashes() {
+        return merkleLeafHashes;
+    }
+
+    public void setMerkleLeafHashes(List<String> merkleLeafHashes) {
+        this.merkleLeafHashes = merkleLeafHashes;
+    }
+
+    public Integer getMerkleBucketIndex() {
+        return merkleBucketIndex;
+    }
+
+    public void setMerkleBucketIndex(Integer merkleBucketIndex) {
+        this.merkleBucketIndex = merkleBucketIndex;
+    }
+
+    public List<MerkleRecordEntry> getMerkleBucketRecords() {
+        return merkleBucketRecords;
+    }
+
+    public void setMerkleBucketRecords(List<MerkleRecordEntry> merkleBucketRecords) {
+        this.merkleBucketRecords = merkleBucketRecords;
+    }
+
+    public Integer getAntiEntropyRecoveredKeys() {
+        return antiEntropyRecoveredKeys;
+    }
+
+    public void setAntiEntropyRecoveredKeys(Integer antiEntropyRecoveredKeys) {
+        this.antiEntropyRecoveredKeys = antiEntropyRecoveredKeys;
+    }
+
+    public Integer getHintsDelivered() {
+        return hintsDelivered;
+    }
+
+    public void setHintsDelivered(Integer hintsDelivered) {
+        this.hintsDelivered = hintsDelivered;
+    }
+
+    public Integer getHintsFailed() {
+        return hintsFailed;
+    }
+
+    public void setHintsFailed(Integer hintsFailed) {
+        this.hintsFailed = hintsFailed;
+    }
+
+    public Map<String, Long> getMetrics() {
+        return metrics;
+    }
+
+    public void setMetrics(Map<String, Long> metrics) {
+        this.metrics = metrics;
+    }
+
+    public String getPayloadOperationId() {
+        return payloadOperationId;
+    }
+
+    public void setPayloadOperationId(String payloadOperationId) {
+        this.payloadOperationId = payloadOperationId;
     }
 }

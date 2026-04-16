@@ -48,3 +48,14 @@ tasks.register<JavaExec>("runController") {
     mainClass.set("com.codehun7er.cli.ControllerMain")
     standardInput = System.`in`
 }
+
+tasks.register<JavaExec>("runLeaderlessBenchmarks") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.codehun7er.benchmark.LeaderlessBenchmarkDriver")
+    for ((propertyName, propertyValue) in System.getProperties()) {
+        val key = propertyName.toString()
+        if (key.startsWith("benchmark.")) {
+            systemProperty(key, propertyValue.toString())
+        }
+    }
+}

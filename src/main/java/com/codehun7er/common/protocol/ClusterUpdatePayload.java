@@ -22,6 +22,12 @@ public class ClusterUpdatePayload {
     private List<String> leaderNodeIds = new ArrayList<>();
     private Map<String, List<String>> followerAssignmentsByLeaderId = new LinkedHashMap<>();
 
+    private List<String> homeReplicaNodeIds = new ArrayList<>();
+    private List<String> spareNodeIds = new ArrayList<>();
+    private int writeQuorum;
+    private int readQuorum;
+    private WriteQuorumMode writeQuorumMode;
+
     public Map<String, NodeEndpoint> getNodesById() {
         return nodesById;
     }
@@ -124,5 +130,45 @@ public class ClusterUpdatePayload {
 
     public void setFollowerAssignmentsByLeaderId(Map<String, List<String>> followerAssignmentsByLeaderId) {
         this.followerAssignmentsByLeaderId = followerAssignmentsByLeaderId;
+    }
+
+    public List<String> getHomeReplicaNodeIds() {
+        return homeReplicaNodeIds;
+    }
+
+    public void setHomeReplicaNodeIds(List<String> homeReplicaNodeIds) {
+        this.homeReplicaNodeIds = homeReplicaNodeIds;
+    }
+
+    public List<String> getSpareNodeIds() {
+        return spareNodeIds;
+    }
+
+    public void setSpareNodeIds(List<String> spareNodeIds) {
+        this.spareNodeIds = spareNodeIds;
+    }
+
+    public int getWriteQuorum() {
+        return writeQuorum;
+    }
+
+    public void setWriteQuorum(int writeQuorum) {
+        this.writeQuorum = writeQuorum;
+    }
+
+    public int getReadQuorum() {
+        return readQuorum;
+    }
+
+    public void setReadQuorum(int readQuorum) {
+        this.readQuorum = readQuorum;
+    }
+
+    public WriteQuorumMode getWriteQuorumMode() {
+        return writeQuorumMode;
+    }
+
+    public void setWriteQuorumMode(WriteQuorumMode writeQuorumMode) {
+        this.writeQuorumMode = writeQuorumMode;
     }
 }

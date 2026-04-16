@@ -271,3 +271,146 @@ removeNode L2
 ```
 
 Now the ring is rebuilt without L2. New writes propagate correctly.
+
+---
+
+## Setup — Leaderless (HW4 scenarios)
+
+Start seven nodes (`5` home replicas + `2` spare nodes) and a controller.
+
+```bash
+./gradlew runNode --args='--nodeId h1 --host 127.0.0.1 --port 9001'
+./gradlew runNode --args='--nodeId h2 --host 127.0.0.1 --port 9002'
+./gradlew runNode --args='--nodeId h3 --host 127.0.0.1 --port 9003'
+./gradlew runNode --args='--nodeId h4 --host 127.0.0.1 --port 9004'
+./gradlew runNode --args='--nodeId h5 --host 127.0.0.1 --port 9005'
+./gradlew runNode --args='--nodeId s1 --host 127.0.0.1 --port 9006'
+./gradlew runNode --args='--nodeId s2 --host 127.0.0.1 --port 9007'
+```
+
+```bash
+./gradlew runController
+```
+
+```text
+addNode h1 127.0.0.1 9001
+addNode h2 127.0.0.1 9002
+addNode h3 127.0.0.1 9003
+addNode h4 127.0.0.1 9004
+addNode h5 127.0.0.1 9005
+addNode s1 127.0.0.1 9006
+addNode s2 127.0.0.1 9007
+setHomeReplicas h1 h2 h3 h4 h5
+setSpareNodes s1 s2
+setMode leaderless
+setQuorum 3 3
+setWriteQuorumMode strict
+listNodes
+```
+
+### HW4-1 — strict quorum + stale read + async read-repair
+
+```text
+setReplicationDelayMs 400 400
+put repair-key repair-value --target h1
+get repair-key --target h3
+```
+
+Expected: the `GET` returns `OK value=repair-value` because `R=3` responses arrive before the 400 ms delay on the lagging home replicas elapses. Some home replicas still answer with `null` — those are picked up by async read-repair and flipped to the new version. Verify with:
+
+```text
+getAll repair-key
+```
+
+After another second every home replica shows `repair-value` thanks to read-repair.
+
+### HW4-2 — sloppy quorum + hinted handoff lifecycle
+
+Kill `h5` externally (`Ctrl+C` on its node process) so sloppy must recruit a spare.
+
+```text
+setQuorum 5 1
+setWriteQuorumMode sloppy
+put sloppy-key sloppy-value --target h1
+```
+
+Expected: `OK` — sloppy reached `W=5` by counting one ACK from a spare node. Inspect the spare's hint store:
+
+```text
+dumpHints --target s1
+dumpHints --target s2
+```
+
+One of the spares holds exactly one hint for `intendedHome=h5`. Now restart `h5`, re-issue the cluster update (`addNode h5 ...` or simply re-run the same `listNodes`/`setHomeReplicas` sequence if the endpoint already exists), then trigger hinted handoff manually:
+
+```text
+runHintedHandoff
+dumpHints --target s1
+dumpHints --target s2
+getAll sloppy-key
+```
+
+Expected: both spare hint stores are empty, and `h5` now reports `sloppy-value`.
+
+### HW4-3 — cluster-wide anti-entropy convergence
+
+```text
+setWriteQuorumMode strict
+setQuorum 3 3
+setReplicationDelayMs 0 0
+put converge-key baseline --target h1
+```
+
+Force divergence by issuing the same key with a wildly higher version directly on `h2` (replace `<port>` with the actual `h2` port from `listNodes`). In practice this is simulated by the integration test `clusterWideAntiEntropyShouldConvergeDivergentHomeReplicas`; during a live demo the easier path is to wipe `h4` and compare Merkle roots before and after:
+
+```text
+showMerkleRoot h4
+wipeNodeData h4
+showMerkleRoot h4
+```
+
+The second root is the root of an empty store and differs from every other home replica. Run:
+
+```text
+showMerkleRoot h1
+showMerkleRoot h2
+showMerkleRoot h3
+showMerkleRoot h5
+runAntiEntropyCluster
+showMerkleRoot h4
+```
+
+Expected: `h4`'s root now matches the other home replicas.
+
+### HW4-4 — recovery of a wiped home replica
+
+```text
+put recovery-key-0 value-0 --target h1
+put recovery-key-1 value-1 --target h1
+put recovery-key-2 value-2 --target h1
+getAll recovery-key-0
+wipeNodeData h3
+dump --target h3
+runAntiEntropyCluster
+dump --target h3
+```
+
+Expected: the first `dump --target h3` is empty after the wipe, and the final `dump --target h3` contains all three keys. This exercises the same Merkle-based pull-merge-push path as Scenario HW4-3 but shows a complete recovery from scratch.
+
+### HW4-5 — smoke check of legacy modes
+
+Switch between single-leader and multi-leader to confirm HW#2/#3 are still functional after the HW#4 changes:
+
+```text
+setMode single
+setLeader h1
+put smoke-single smoke-single-value
+get smoke-single
+setMode multi
+setLeaders h1 h2
+setTopology mesh
+put smoke-multi smoke-multi-value --target h1
+get smoke-multi
+```
+
+Expected: every command returns `OK`. Switch back with `setMode leaderless` to resume HW#4 work.

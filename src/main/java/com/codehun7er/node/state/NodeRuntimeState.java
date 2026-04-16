@@ -4,6 +4,8 @@ import com.codehun7er.common.protocol.ClusterMode;
 import com.codehun7er.common.protocol.ClusterUpdatePayload;
 import com.codehun7er.common.protocol.NodeEndpoint;
 import com.codehun7er.common.protocol.TopologyType;
+import com.codehun7er.common.protocol.WriteQuorumMode;
+import com.codehun7er.node.leaderless.LeaderlessConfig;
 import com.codehun7er.node.replication.ReplicationConfig;
 
 import java.util.ArrayList;
@@ -13,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class NodeRuntimeState {
     private final String localNodeId;
@@ -24,6 +27,14 @@ public class NodeRuntimeState {
     private String starCenterNodeId;
     private Set<String> leaderNodeIds;
     private Map<String, List<String>> followerAssignmentsByLeaderId;
+    private LeaderlessConfig leaderlessConfig;
+
+    private final AtomicLong staleReadCount = new AtomicLong(0);
+    private final AtomicLong readRepairCount = new AtomicLong(0);
+    private final AtomicLong hintsCreatedCount = new AtomicLong(0);
+    private final AtomicLong hintsDeliveredCount = new AtomicLong(0);
+    private final AtomicLong antiEntropyRunCount = new AtomicLong(0);
+    private final AtomicLong antiEntropyRecoveredKeyCount = new AtomicLong(0);
 
     public NodeRuntimeState(String localNodeId, NodeEndpoint localEndpoint) {
         this.localNodeId = localNodeId;
@@ -36,6 +47,7 @@ public class NodeRuntimeState {
         this.starCenterNodeId = null;
         this.leaderNodeIds = new LinkedHashSet<>();
         this.followerAssignmentsByLeaderId = new LinkedHashMap<>();
+        this.leaderlessConfig = LeaderlessConfig.empty();
     }
 
     public synchronized void applyClusterUpdate(ClusterUpdatePayload clusterUpdatePayload) {
@@ -58,14 +70,28 @@ public class NodeRuntimeState {
                 clusterUpdatePayload.getReplicationDelayMaximumMilliseconds()
         );
 
-        updatedReplicationConfig.validateForClusterSize(updatedNodesById.size());
+        ClusterMode updatedClusterMode = clusterUpdatePayload.getClusterMode() != null
+                ? clusterUpdatePayload.getClusterMode()
+                : ClusterMode.SINGLE;
+
+        LeaderlessConfig updatedLeaderlessConfig = new LeaderlessConfig(
+                clusterUpdatePayload.getHomeReplicaNodeIds(),
+                clusterUpdatePayload.getSpareNodeIds(),
+                clusterUpdatePayload.getWriteQuorum(),
+                clusterUpdatePayload.getReadQuorum(),
+                clusterUpdatePayload.getWriteQuorumMode() == null ? WriteQuorumMode.STRICT : clusterUpdatePayload.getWriteQuorumMode()
+        );
+
+        if (updatedClusterMode == ClusterMode.LEADERLESS) {
+            updatedLeaderlessConfig.validateForLeaderlessMode();
+        } else {
+            updatedReplicationConfig.validateForClusterSize(updatedNodesById.size());
+        }
+
         this.nodesById = updatedNodesById;
         this.leaderNodeId = clusterUpdatePayload.getLeaderNodeId();
         this.replicationConfig = updatedReplicationConfig;
-
-        this.clusterMode = clusterUpdatePayload.getClusterMode() != null
-                ? clusterUpdatePayload.getClusterMode()
-                : ClusterMode.SINGLE;
+        this.clusterMode = updatedClusterMode;
         this.topologyType = clusterUpdatePayload.getTopologyType() != null
                 ? clusterUpdatePayload.getTopologyType()
                 : TopologyType.MESH;
@@ -76,6 +102,7 @@ public class NodeRuntimeState {
         this.followerAssignmentsByLeaderId = clusterUpdatePayload.getFollowerAssignmentsByLeaderId() != null
                 ? new LinkedHashMap<>(clusterUpdatePayload.getFollowerAssignmentsByLeaderId())
                 : new LinkedHashMap<>();
+        this.leaderlessConfig = updatedLeaderlessConfig;
     }
 
     public synchronized String getLocalNodeId() {
@@ -88,6 +115,10 @@ public class NodeRuntimeState {
 
     public synchronized boolean isMultiMode() {
         return clusterMode == ClusterMode.MULTI;
+    }
+
+    public synchronized boolean isLeaderlessMode() {
+        return clusterMode == ClusterMode.LEADERLESS;
     }
 
     public synchronized boolean isMultiLeader() {
@@ -162,5 +193,66 @@ public class NodeRuntimeState {
 
     public synchronized Map<String, List<String>> getFollowerAssignmentsByLeaderId() {
         return new LinkedHashMap<>(followerAssignmentsByLeaderId);
+    }
+
+    public synchronized LeaderlessConfig getLeaderlessConfigSnapshot() {
+        return leaderlessConfig;
+    }
+
+    public void incrementStaleReadCount(long delta) {
+        staleReadCount.addAndGet(delta);
+    }
+
+    public void incrementReadRepairCount(long delta) {
+        readRepairCount.addAndGet(delta);
+    }
+
+    public void incrementHintsCreatedCount(long delta) {
+        hintsCreatedCount.addAndGet(delta);
+    }
+
+    public void incrementHintsDeliveredCount(long delta) {
+        hintsDeliveredCount.addAndGet(delta);
+    }
+
+    public void incrementAntiEntropyRunCount(long delta) {
+        antiEntropyRunCount.addAndGet(delta);
+    }
+
+    public void incrementAntiEntropyRecoveredKeyCount(long delta) {
+        antiEntropyRecoveredKeyCount.addAndGet(delta);
+    }
+
+    public long getStaleReadCount() {
+        return staleReadCount.get();
+    }
+
+    public long getReadRepairCount() {
+        return readRepairCount.get();
+    }
+
+    public long getHintsCreatedCount() {
+        return hintsCreatedCount.get();
+    }
+
+    public long getHintsDeliveredCount() {
+        return hintsDeliveredCount.get();
+    }
+
+    public long getAntiEntropyRunCount() {
+        return antiEntropyRunCount.get();
+    }
+
+    public long getAntiEntropyRecoveredKeyCount() {
+        return antiEntropyRecoveredKeyCount.get();
+    }
+
+    public void resetLeaderlessMetrics() {
+        staleReadCount.set(0);
+        readRepairCount.set(0);
+        hintsCreatedCount.set(0);
+        hintsDeliveredCount.set(0);
+        antiEntropyRunCount.set(0);
+        antiEntropyRecoveredKeyCount.set(0);
     }
 }
