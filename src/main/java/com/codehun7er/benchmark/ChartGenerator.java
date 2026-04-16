@@ -105,6 +105,148 @@ public class ChartGenerator {
         BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
     }
 
+    public void generateLeaderlessCharts(Path benchmarkDirectoryPath, List<BenchmarkResult> benchmarkResults) throws IOException {
+        Files.createDirectories(benchmarkDirectoryPath);
+
+        List<BenchmarkResult> partAResults = benchmarkResults.stream()
+                .filter(result -> result.scenarioLabel() != null && result.scenarioLabel().startsWith("partA"))
+                .collect(Collectors.toList());
+        List<BenchmarkResult> partBResults = benchmarkResults.stream()
+                .filter(result -> result.scenarioLabel() != null && result.scenarioLabel().startsWith("partB") && !result.scenarioLabel().contains("restore"))
+                .collect(Collectors.toList());
+        List<BenchmarkResult> partCResults = benchmarkResults.stream()
+                .filter(result -> result.scenarioLabel() != null && result.scenarioLabel().startsWith("partC"))
+                .collect(Collectors.toList());
+
+        if (!partAResults.isEmpty()) {
+            generateLeaderlessPartAThroughputChart(benchmarkDirectoryPath.resolve("leaderless_partA_throughput.png"), partAResults);
+            generateLeaderlessPartAP95Chart(benchmarkDirectoryPath.resolve("leaderless_partA_p95.png"), partAResults);
+        }
+        if (!partBResults.isEmpty()) {
+            generateLeaderlessPartBChart(benchmarkDirectoryPath.resolve("leaderless_partB_strict_vs_sloppy.png"), partBResults);
+        }
+        if (!partCResults.isEmpty()) {
+            generateLeaderlessPartCChart(benchmarkDirectoryPath.resolve("leaderless_partC_recovery.png"), partCResults);
+        }
+    }
+
+    private void generateLeaderlessPartAThroughputChart(Path outputPath, List<BenchmarkResult> partAResults) throws IOException {
+        CategoryChart chart = new CategoryChartBuilder()
+                .width(900)
+                .height(600)
+                .title("Leaderless Part A — throughput by (W,R)")
+                .xAxisTitle("(W,R)")
+                .yAxisTitle("Throughput ops/sec")
+                .build();
+        chart.getStyler().setLegendPosition(Styler.LegendPosition.InsideNW);
+
+        List<String> writeHeavyCategories = new ArrayList<>();
+        List<Double> writeHeavyThroughputs = new ArrayList<>();
+        List<String> readHeavyCategories = new ArrayList<>();
+        List<Double> readHeavyThroughputs = new ArrayList<>();
+        for (BenchmarkResult result : partAResults) {
+            String category = "(" + result.writeQuorum() + "," + result.readQuorum() + ")";
+            if (Math.abs(result.putRatio() - 0.8) < 0.001) {
+                writeHeavyCategories.add(category);
+                writeHeavyThroughputs.add(result.throughputOperationsPerSecond());
+            } else {
+                readHeavyCategories.add(category);
+                readHeavyThroughputs.add(result.throughputOperationsPerSecond());
+            }
+        }
+        if (!writeHeavyCategories.isEmpty()) {
+            chart.addSeries("write-heavy", writeHeavyCategories, writeHeavyThroughputs);
+        }
+        if (!readHeavyCategories.isEmpty()) {
+            chart.addSeries("read-heavy", readHeavyCategories, readHeavyThroughputs);
+        }
+        BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
+    }
+
+    private void generateLeaderlessPartAP95Chart(Path outputPath, List<BenchmarkResult> partAResults) throws IOException {
+        CategoryChart chart = new CategoryChartBuilder()
+                .width(900)
+                .height(600)
+                .title("Leaderless Part A — p95 latency by (W,R)")
+                .xAxisTitle("(W,R)")
+                .yAxisTitle("p95 ms")
+                .build();
+        chart.getStyler().setLegendPosition(Styler.LegendPosition.InsideNW);
+
+        List<String> writeHeavyCategories = new ArrayList<>();
+        List<Double> writeHeavyLatencies = new ArrayList<>();
+        List<String> readHeavyCategories = new ArrayList<>();
+        List<Double> readHeavyLatencies = new ArrayList<>();
+        for (BenchmarkResult result : partAResults) {
+            String category = "(" + result.writeQuorum() + "," + result.readQuorum() + ")";
+            if (Math.abs(result.putRatio() - 0.8) < 0.001) {
+                writeHeavyCategories.add(category);
+                writeHeavyLatencies.add(result.p95Milliseconds());
+            } else {
+                readHeavyCategories.add(category);
+                readHeavyLatencies.add(result.p95Milliseconds());
+            }
+        }
+        if (!writeHeavyCategories.isEmpty()) {
+            chart.addSeries("write-heavy", writeHeavyCategories, writeHeavyLatencies);
+        }
+        if (!readHeavyCategories.isEmpty()) {
+            chart.addSeries("read-heavy", readHeavyCategories, readHeavyLatencies);
+        }
+        BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
+    }
+
+    private void generateLeaderlessPartBChart(Path outputPath, List<BenchmarkResult> partBResults) throws IOException {
+        CategoryChart chart = new CategoryChartBuilder()
+                .width(900)
+                .height(600)
+                .title("Leaderless Part B — strict vs sloppy with one home replica down")
+                .xAxisTitle("Mode")
+                .yAxisTitle("Throughput ops/sec")
+                .build();
+        chart.getStyler().setLegendPosition(Styler.LegendPosition.InsideNW);
+
+        List<String> categories = new ArrayList<>();
+        List<Double> throughputs = new ArrayList<>();
+        List<String> hintCategories = new ArrayList<>();
+        List<Double> hintCounts = new ArrayList<>();
+        for (BenchmarkResult result : partBResults) {
+            String modeLabel = result.writeQuorumMode() != null ? result.writeQuorumMode().name().toLowerCase() : "?";
+            categories.add(modeLabel);
+            throughputs.add(result.throughputOperationsPerSecond());
+            hintCategories.add(modeLabel);
+            hintCounts.add((double) result.hintsCreatedCount());
+        }
+        chart.addSeries("throughput", categories, throughputs);
+        chart.addSeries("hintsCreated", hintCategories, hintCounts);
+        BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
+    }
+
+    private void generateLeaderlessPartCChart(Path outputPath, List<BenchmarkResult> partCResults) throws IOException {
+        CategoryChart chart = new CategoryChartBuilder()
+                .width(900)
+                .height(600)
+                .title("Leaderless Part C — recovery via cluster anti-entropy")
+                .xAxisTitle("Scenario")
+                .yAxisTitle("Value")
+                .build();
+        chart.getStyler().setLegendPosition(Styler.LegendPosition.InsideNW);
+
+        List<String> categories = new ArrayList<>();
+        List<Double> recoveryTimes = new ArrayList<>();
+        List<String> recoveredKeyCategories = new ArrayList<>();
+        List<Double> recoveredKeyCounts = new ArrayList<>();
+        for (BenchmarkResult result : partCResults) {
+            categories.add(result.scenarioLabel());
+            recoveryTimes.add((double) result.nodeRecoveryTimeMilliseconds());
+            recoveredKeyCategories.add(result.scenarioLabel());
+            recoveredKeyCounts.add((double) result.antiEntropyRecoveredKeyCount());
+        }
+        chart.addSeries("recoveryTimeMs", categories, recoveryTimes);
+        chart.addSeries("recoveredKeys", recoveredKeyCategories, recoveredKeyCounts);
+        BitmapEncoder.saveBitmap(chart, outputPath.toString(), BitmapEncoder.BitmapFormat.PNG);
+    }
+
     public void generateMultiLeaderCharts(Path benchmarkDirectoryPath, List<BenchmarkResult> benchmarkResults) throws IOException {
         Files.createDirectories(benchmarkDirectoryPath);
 

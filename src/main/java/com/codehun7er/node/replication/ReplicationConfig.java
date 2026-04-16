@@ -32,7 +32,7 @@ public class ReplicationConfig {
         if (replicationFactor < 1) {
             throw new IllegalArgumentException("Replication factor must be at least 1");
         }
-        
+
         if (replicationFactor > clusterSize) {
             throw new IllegalArgumentException("Replication factor cannot exceed cluster size");
         }

@@ -4,6 +4,8 @@ import com.codehun7er.common.protocol.ClusterMode;
 import com.codehun7er.common.protocol.ClusterUpdatePayload;
 import com.codehun7er.common.protocol.NodeEndpoint;
 import com.codehun7er.common.protocol.TopologyType;
+import com.codehun7er.common.protocol.WriteQuorumMode;
+import com.codehun7er.node.leaderless.LeaderlessConfig;
 import com.codehun7er.node.replication.ReplicationConfig;
 import com.codehun7er.node.replication.ReplicationMode;
 
@@ -23,6 +25,11 @@ public class ControllerClusterState {
     private String starCenterNodeId;
     private Set<String> leaderNodeIds;
     private Map<String, List<String>> followerAssignmentsByLeaderId;
+    private List<String> homeReplicaNodeIds;
+    private List<String> spareNodeIds;
+    private int writeQuorum;
+    private int readQuorum;
+    private WriteQuorumMode writeQuorumMode;
 
     public ControllerClusterState() {
         this.nodesById = new LinkedHashMap<>();
@@ -31,6 +38,11 @@ public class ControllerClusterState {
         this.topologyType = TopologyType.MESH;
         this.leaderNodeIds = new LinkedHashSet<>();
         this.followerAssignmentsByLeaderId = new LinkedHashMap<>();
+        this.homeReplicaNodeIds = new ArrayList<>();
+        this.spareNodeIds = new ArrayList<>();
+        this.writeQuorum = 0;
+        this.readQuorum = 0;
+        this.writeQuorumMode = WriteQuorumMode.STRICT;
     }
 
     public synchronized void addNode(String nodeId, String host, int port) {
@@ -86,6 +98,39 @@ public class ControllerClusterState {
 
     public synchronized void validateReplicationConfig() {
         replicationConfig.validateForClusterSize(Math.max(1, nodesById.size()));
+    }
+
+    public synchronized void setHomeReplicas(List<String> homeReplicaNodeIds) {
+        for (String homeReplicaNodeId : homeReplicaNodeIds) {
+            if (!nodesById.containsKey(homeReplicaNodeId)) {
+                throw new IllegalArgumentException("Unknown node: " + homeReplicaNodeId);
+            }
+        }
+        this.homeReplicaNodeIds = new ArrayList<>(homeReplicaNodeIds);
+    }
+
+    public synchronized void setSpareNodes(List<String> spareNodeIds) {
+        for (String spareNodeId : spareNodeIds) {
+            if (!nodesById.containsKey(spareNodeId)) {
+                throw new IllegalArgumentException("Unknown node: " + spareNodeId);
+            }
+        }
+        this.spareNodeIds = new ArrayList<>(spareNodeIds);
+    }
+
+    public synchronized void setQuorum(int writeQuorum, int readQuorum) {
+        LeaderlessConfig candidateConfig = new LeaderlessConfig(
+                homeReplicaNodeIds, spareNodeIds, writeQuorum, readQuorum, writeQuorumMode);
+
+        if (clusterMode == ClusterMode.LEADERLESS) {
+            candidateConfig.validateForLeaderlessMode();
+        }
+        this.writeQuorum = writeQuorum;
+        this.readQuorum = readQuorum;
+    }
+
+    public synchronized void setWriteQuorumMode(WriteQuorumMode writeQuorumMode) {
+        this.writeQuorumMode = writeQuorumMode;
     }
 
     public synchronized void setClusterMode(ClusterMode clusterMode) {
@@ -160,6 +205,11 @@ public class ControllerClusterState {
         clusterUpdatePayload.setStarCenterNodeId(starCenterNodeId);
         clusterUpdatePayload.setLeaderNodeIds(new ArrayList<>(leaderNodeIds));
         clusterUpdatePayload.setFollowerAssignmentsByLeaderId(new LinkedHashMap<>(followerAssignmentsByLeaderId));
+        clusterUpdatePayload.setHomeReplicaNodeIds(new ArrayList<>(homeReplicaNodeIds));
+        clusterUpdatePayload.setSpareNodeIds(new ArrayList<>(spareNodeIds));
+        clusterUpdatePayload.setWriteQuorum(writeQuorum);
+        clusterUpdatePayload.setReadQuorum(readQuorum);
+        clusterUpdatePayload.setWriteQuorumMode(writeQuorumMode);
         return clusterUpdatePayload;
     }
 
@@ -177,5 +227,32 @@ public class ControllerClusterState {
 
     public synchronized NodeEndpoint getNodeEndpoint(String nodeId) {
         return nodesById.get(nodeId);
+    }
+
+    public synchronized List<String> getHomeReplicaNodeIds() {
+        return new ArrayList<>(homeReplicaNodeIds);
+    }
+
+    public synchronized List<String> getSpareNodeIds() {
+        return new ArrayList<>(spareNodeIds);
+    }
+
+    public synchronized int getWriteQuorum() {
+        return writeQuorum;
+    }
+
+    public synchronized int getReadQuorum() {
+        return readQuorum;
+    }
+
+    public synchronized WriteQuorumMode getWriteQuorumMode() {
+        return writeQuorumMode;
+    }
+
+    public synchronized void overrideNodeEndpoint(String nodeId, String host, int port) {
+        if (!nodesById.containsKey(nodeId)) {
+            throw new IllegalArgumentException("Unknown node: " + nodeId);
+        }
+        nodesById.put(nodeId, new NodeEndpoint(nodeId, host, port));
     }
 }

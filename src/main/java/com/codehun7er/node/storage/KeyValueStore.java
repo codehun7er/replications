@@ -18,4 +18,8 @@ public class KeyValueStore {
     public Map<String, String> snapshot() {
         return new LinkedHashMap<>(valueByKey);
     }
+
+    public void clear() {
+        valueByKey.clear();
+    }
 }

@@ -7,12 +7,13 @@ import java.util.concurrent.TimeUnit;
 
 public class ReplicationRetryWorker {
     private final PendingReplicationQueue pendingReplicationQueue;
-    private final ReplicationCoordinator replicationCoordinator;
+    private final SingleLeaderReplicationCoordinator singleLeaderReplicationCoordinator;
     private final ScheduledExecutorService retryScheduledExecutorService;
 
-    public ReplicationRetryWorker(PendingReplicationQueue pendingReplicationQueue, ReplicationCoordinator replicationCoordinator) {
+    public ReplicationRetryWorker(PendingReplicationQueue pendingReplicationQueue,
+                                   SingleLeaderReplicationCoordinator singleLeaderReplicationCoordinator) {
         this.pendingReplicationQueue = pendingReplicationQueue;
-        this.replicationCoordinator = replicationCoordinator;
+        this.singleLeaderReplicationCoordinator = singleLeaderReplicationCoordinator;
         this.retryScheduledExecutorService = Executors.newSingleThreadScheduledExecutor();
     }
 
@@ -23,7 +24,7 @@ public class ReplicationRetryWorker {
     private void retryPendingOperations() {
         List<PendingReplicationQueue.PendingFollowerOperation> pendingFollowerOperations = pendingReplicationQueue.snapshotPendingFollowerOperations();
         for (PendingReplicationQueue.PendingFollowerOperation pendingFollowerOperation : pendingFollowerOperations) {
-            replicationCoordinator.retryPendingReplicationToFollower(pendingFollowerOperation);
+            singleLeaderReplicationCoordinator.retryPendingReplicationToFollower(pendingFollowerOperation);
         }
     }
 
